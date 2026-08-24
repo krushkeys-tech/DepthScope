@@ -1,0 +1,20 @@
+# dependencies & build output
+node_modules/
+dist/
+
+# never commit video files (large, and movies are copyrighted)
+*.mp4
+*.mkv
+*.m4v
+*.webm
+*.avi
+*.mov
+*.ts
+*.m2ts
+
+# OS noise
+Thumbs.db
+Desktop.ini
+
+# local tooling config
+.claude/

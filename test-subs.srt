@@ -1,0 +1,12 @@
+1
+00:00:01,000 --> 00:00:06,000
+This is a 3D subtitle test.
+It should float slightly in front of the picture.
+
+2
+00:00:07,000 --> 00:00:12,000
+Press C to toggle subtitles on and off.
+
+3
+00:00:13,000 --> 00:00:19,000
+If you can read this comfortably with glasses on, subtitles work!

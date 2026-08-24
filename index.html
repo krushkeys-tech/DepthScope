@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Depthscope</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #15181d;
+    --panel2: #1c2027;
+    --text: #e8eaed;
+    --muted: #9aa0a8;
+    --accent: #4f8ef7;
+    --border: #2a2f37;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 17px; font-weight: 700; margin-right: auto; letter-spacing: .3px; }
+  header h1 .logo-red { color: #e8524a; }
+  header h1 .logo-cyan { color: #3fc6d8; }
+  header h1 small { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+
+  button, select, input[type="file"] { font: inherit; }
+  .btn {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .btn:hover { background: #262b34; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #3f7de6; }
+
+  #stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: #000;
+  }
+  #glcanvas { width: 100%; height: 100%; display: block; }
+
+  #dropzone {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    color: var(--muted);
+    padding: 24px;
+  }
+  #dropzone.hidden { display: none; }
+  #dropzone .big { font-size: 22px; color: var(--text); }
+  #dropzone.dragover { outline: 3px dashed var(--accent); outline-offset: -12px; }
+  #dropzone .glasses { font-size: 52px; }
+
+  #message {
+    position: absolute;
+    left: 50%;
+    top: 16px;
+    transform: translateX(-50%);
+    background: rgba(20,22,28,.92);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 18px;
+    max-width: 80%;
+    display: none;
+    z-index: 5;
+  }
+  #message.error { border-color: #b3423f; }
+
+  #controls {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 8px 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #seekrow { display: flex; align-items: center; gap: 10px; }
+  #seek { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 62px; }
+  #buttonrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  .group label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  select {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 6px;
+    cursor: pointer;
+  }
+  input[type="range"] { accent-color: var(--accent); }
+  input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
+  .spacer { flex: 1; }
+  #volume { width: 90px; }
+  #convergence { width: 110px; }
+  kbd {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  #shortcuts { font-size: 12px; color: var(--muted); }
+
+  /* fullscreen: overlay controls, auto-hide */
+  body.fullscreen header { display: none; }
+  body.fullscreen #controls {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    background: rgba(16,18,23,.88);
+    z-index: 10;
+    transition: opacity .3s;
+  }
+  body.fullscreen.idle #controls { opacity: 0; pointer-events: none; }
+  body.fullscreen.idle { cursor: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo-red">◐</span><span class="logo-cyan">◑</span> Depthscope<small>your home 3D cinema</small></h1>
+  <button class="btn primary" id="openBtn">Open video…</button>
+  <button class="btn" id="subBtn" title="Load .srt/.vtt subtitles (C toggles)">Subtitles…</button>
+  <button class="btn" id="testBtn">Test pattern</button>
+  <button class="btn" id="fsBtn">Fullscreen</button>
+  <input type="file" id="fileInput" accept="video/*,.mkv,.mp4,.m4v,.webm,.mov,.avi,.ts,.m2ts" hidden>
+  <input type="file" id="subInput" accept=".srt,.vtt" hidden>
+</header>
+
+<div id="stage">
+  <canvas id="glcanvas"></canvas>
+  <div id="dropzone">
+    <div class="glasses">🥽</div>
+    <div class="big">Drop a 3D movie file here, or click “Open video…”</div>
+    <div>Works with side-by-side (SBS/HSBS) and over-under (OU/HOU) 3D files — MP4, WebM, MKV.</div>
+    <div>Put on your 3D glasses, pick your glasses type below, and press <b>Test pattern</b> to check everything works.</div>
+  </div>
+  <div id="message"></div>
+</div>
+
+<div id="controls">
+  <div id="seekrow">
+    <span class="time" id="curTime">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+    <span class="time" id="durTime">0:00</span>
+  </div>
+  <div id="buttonrow">
+    <button class="btn" id="playBtn" title="Play/Pause (Space)">▶</button>
+    <div class="group">
+      <label>Vol</label>
+      <button class="btn" id="muteBtn" title="Mute (M)" style="padding:2px 8px">🔊</button>
+      <input type="range" id="volume" min="0" max="100" value="100">
+    </div>
+    <div class="group">
+      <label for="inputFmt">Video layout</label>
+      <select id="inputFmt">
+        <option value="sbs-h">Side-by-side (half width, HSBS)</option>
+        <option value="sbs-f">Side-by-side (full width, FSBS)</option>
+        <option value="tb-h">Over/under (half height, HOU)</option>
+        <option value="tb-f">Over/under (full height, FOU)</option>
+        <option value="2d">2D (no 3D)</option>
+      </select>
+    </div>
+    <div class="group">
+      <label for="outMode">Glasses / display</label>
+      <select id="outMode">
+        <option value="0">Red/Cyan glasses — Dubois (best)</option>
+        <option value="1">Red/Cyan glasses — half-color</option>
+        <option value="2">Red/Cyan glasses — grayscale</option>
+        <option value="3">Green/Magenta glasses</option>
+        <option value="4">Amber/Blue glasses</option>
+        <option value="5">Interlaced rows (passive 3D screen)</option>
+        <option value="6">Interlaced columns</option>
+        <option value="7">Checkerboard (DLP 3D TV)</option>
+        <option value="8">Side-by-side out (3D TV)</option>
+        <option value="9">Top/bottom out (3D TV)</option>
+        <option value="10">2D — left eye only</option>
+        <option value="11">2D — right eye only</option>
+      </select>
+    </div>
+    <div class="group">
+      <label for="colorBoost">Color boost</label>
+      <input type="range" id="colorBoost" min="0" max="100" value="35" title="More color at the cost of slightly more ghosting">
+    </div>
+    <div class="group">
+      <label for="redGamma">Red gamma</label>
+      <input type="range" id="redGamma" min="0" max="100" value="25" title="Brightens reds as seen through the red lens — raise if reds look dark or shimmer">
+    </div>
+    <div class="group">
+      <label for="swapEyes">Swap eyes</label>
+      <input type="checkbox" id="swapEyes" title="Swap left/right eyes (S)">
+    </div>
+    <div class="group">
+      <label for="convergence">Depth adjust</label>
+      <input type="range" id="convergence" min="-60" max="60" value="0" step="1" title="Convergence ( [ and ] keys )">
+      <button class="btn" id="convReset" style="padding:2px 8px" title="Reset depth">0</button>
+    </div>
+    <div class="group">
+      <label for="speed">Speed</label>
+      <select id="speed">
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </div>
+    <span class="spacer"></span>
+    <span id="shortcuts"><kbd>Space</kbd> play <kbd>←→</kbd> seek <kbd>F</kbd> fullscreen <kbd>S</kbd> swap <kbd>C</kbd> subs <kbd>[</kbd><kbd>]</kbd> depth <kbd>M</kbd> mute</span>
+    <button class="btn" id="fsBtn2" title="Toggle fullscreen (F / F11 / Esc)">⛶</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- DOM ---------- */
+const canvas = document.getElementById("glcanvas");
+const dropzone = document.getElementById("dropzone");
+const messageEl = document.getElementById("message");
+const fileInput = document.getElementById("fileInput");
+const openBtn = document.getElementById("openBtn");
+const testBtn = document.getElementById("testBtn");
+const fsBtn = document.getElementById("fsBtn");
+const playBtn = document.getElementById("playBtn");
+const muteBtn = document.getElementById("muteBtn");
+const volumeEl = document.getElementById("volume");
+const seekEl = document.getElementById("seek");
+const curTimeEl = document.getElementById("curTime");
+const durTimeEl = document.getElementById("durTime");
+const inputFmtEl = document.getElementById("inputFmt");
+const outModeEl = document.getElementById("outMode");
+const swapEl = document.getElementById("swapEyes");
+const colorBoostEl = document.getElementById("colorBoost");
+const redGammaEl = document.getElementById("redGamma");
+const convEl = document.getElementById("convergence");
+const convResetEl = document.getElementById("convReset");
+const speedEl = document.getElementById("speed");
+
+/* ---------- Video element (hidden; WebGL renders its frames) ---------- */
+const video = document.createElement("video");
+video.playsInline = true;
+video.preload = "auto";
+video.crossOrigin = "anonymous";
+
+/* ---------- State ---------- */
+let source = null;          // "video" | "test" | null
+let objectUrl = null;
+let seeking = false;
+
+/* ---------- WebGL setup ---------- */
+const gl = canvas.getContext("webgl", { antialias: false, alpha: false })
+        || canvas.getContext("experimental-webgl");
+if (!gl) {
+  showMessage("WebGL is not available in this browser — the 3D player can't run.", true);
+}
+
+const VSRC = `
+attribute vec2 aPos;
+varying vec2 vUV;
+void main() {
+  vUV = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const FSRC = `
+precision mediump float;
+varying vec2 vUV;
+uniform sampler2D uTex;
+uniform sampler2D uSub;
+uniform bool uHasSub;
+uniform float uSubDisp; // subtitle disparity (fraction of width per eye)
+uniform int uInput;   // 0=SBS, 1=top/bottom, 2=mono
+uniform int uMode;    // output mode, see JS
+uniform float uConv;  // convergence shift (fraction of eye width)
+uniform bool uSwap;
+uniform float uSat;      // saturation multiplier for anaglyph modes
+uniform float uColorMix; // 0 = pure Dubois, 1 = full-color anaglyph
+uniform float uRedGamma; // <1 brightens the red channel (red/cyan modes)
+
+vec2 eyeUV(vec2 uv, bool rightEye) {
+  bool r = uSwap ? !rightEye : rightEye;
+  float x = clamp(uv.x + (r ? -uConv : uConv), 0.002, 0.998);
+  float y = clamp(uv.y, 0.002, 0.998);
+  if (uInput == 0) {          // side-by-side: left half = left eye
+    return vec2(r ? 0.5 + x * 0.5 : x * 0.5, y);
+  } else if (uInput == 1) {   // over/under: top half = left eye (flipped Y: top is y>0.5)
+    return vec2(x, r ? y * 0.5 : 0.5 + y * 0.5);
+  }
+  return vec2(x, y);          // mono
+}
+
+vec3 eye(vec2 uv, bool rightEye) {
+  vec3 c = texture2D(uTex, eyeUV(uv, rightEye)).rgb;
+  if (uHasSub) {
+    // subtitles float slightly in front of the screen:
+    // left view shifted right, right view shifted left (crossed disparity)
+    bool r = uSwap ? !rightEye : rightEye;
+    vec4 sc = texture2D(uSub, vec2(uv.x + (r ? uSubDisp : -uSubDisp), uv.y));
+    c = mix(c, sc.rgb, sc.a);
+  }
+  return c;
+}
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+  vec3 col;
+  if (uMode <= 4) {
+    vec3 L = eye(vUV, false);
+    vec3 R = eye(vUV, true);
+    // color boost: re-saturate both eye images before combining
+    L = clamp(mix(vec3(luma(L)), L, uSat), 0.0, 1.0);
+    R = clamp(mix(vec3(luma(R)), R, uSat), 0.0, 1.0);
+    if (uMode == 0) {          // Dubois red/cyan
+      col.r = dot(vec3( 0.456,  0.500,  0.176), L) + dot(vec3(-0.043, -0.088, -0.002), R);
+      col.g = dot(vec3(-0.040, -0.038, -0.016), L) + dot(vec3( 0.378,  0.734, -0.018), R);
+      col.b = dot(vec3(-0.015, -0.021, -0.005), L) + dot(vec3(-0.072, -0.113,  1.226), R);
+      // blend toward full-color anaglyph for stronger color
+      col = mix(col, vec3(L.r, R.g, R.b), uColorMix);
+    } else if (uMode == 1) {   // half-color red/cyan
+      col = vec3(luma(L), R.g, R.b);
+    } else if (uMode == 2) {   // grayscale red/cyan
+      float lr = luma(R);
+      col = vec3(luma(L), lr, lr);
+    } else if (uMode == 3) {   // Dubois green/magenta
+      col.r = dot(vec3(-0.062, -0.158, -0.039), L) + dot(vec3( 0.529,  0.705,  0.024), R);
+      col.g = dot(vec3( 0.284,  0.668,  0.143), L) + dot(vec3(-0.016, -0.015, -0.065), R);
+      col.b = dot(vec3(-0.015, -0.027,  0.021), L) + dot(vec3( 0.009,  0.075,  0.937), R);
+    } else {                   // Dubois amber/blue
+      col.r = dot(vec3( 1.062, -0.205,  0.299), L) + dot(vec3(-0.016, -0.123, -0.017), R);
+      col.g = dot(vec3(-0.026,  0.908,  0.068), L) + dot(vec3( 0.006,  0.062, -0.017), R);
+      col.b = dot(vec3(-0.038, -0.173,  0.022), L) + dot(vec3( 0.094,  0.185,  0.911), R);
+    }
+  } else if (uMode == 5) {     // interlaced rows
+    bool odd = mod(floor(gl_FragCoord.y), 2.0) > 0.5;
+    col = eye(vUV, odd);
+  } else if (uMode == 6) {     // interlaced columns
+    bool odd = mod(floor(gl_FragCoord.x), 2.0) > 0.5;
+    col = eye(vUV, odd);
+  } else if (uMode == 7) {     // checkerboard
+    bool odd = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) > 0.5;
+    col = eye(vUV, odd);
+  } else if (uMode == 8) {     // side-by-side out
+    if (vUV.x < 0.5) col = eye(vec2(vUV.x * 2.0, vUV.y), false);
+    else             col = eye(vec2((vUV.x - 0.5) * 2.0, vUV.y), true);
+  } else if (uMode == 9) {     // top/bottom out (top = left)
+    if (vUV.y > 0.5) col = eye(vec2(vUV.x, (vUV.y - 0.5) * 2.0), false);
+    else             col = eye(vec2(vUV.x, vUV.y * 2.0), true);
+  } else if (uMode == 10) {    // left eye only
+    col = eye(vUV, false);
+  } else {                     // right eye only
+    col = eye(vUV, true);
+  }
+  col = clamp(col, 0.0, 1.0);
+  if (uMode <= 2) col.r = pow(col.r, uRedGamma); // brighten reds through the red lens
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VSRC));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FSRC));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+  throw new Error(gl.getProgramInfoLog(prog));
+}
+gl.useProgram(prog);
+
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, "aPos");
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+
+// subtitle texture on unit 1
+const subTex = gl.createTexture();
+gl.activeTexture(gl.TEXTURE1);
+gl.bindTexture(gl.TEXTURE_2D, subTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.activeTexture(gl.TEXTURE0);
+
+const U = {
+  input: gl.getUniformLocation(prog, "uInput"),
+  mode: gl.getUniformLocation(prog, "uMode"),
+  conv: gl.getUniformLocation(prog, "uConv"),
+  swap: gl.getUniformLocation(prog, "uSwap"),
+  hasSub: gl.getUniformLocation(prog, "uHasSub"),
+  subDisp: gl.getUniformLocation(prog, "uSubDisp"),
+  sat: gl.getUniformLocation(prog, "uSat"),
+  colorMix: gl.getUniformLocation(prog, "uColorMix"),
+  redGamma: gl.getUniformLocation(prog, "uRedGamma"),
+};
+gl.uniform1i(gl.getUniformLocation(prog, "uTex"), 0);
+gl.uniform1i(gl.getUniformLocation(prog, "uSub"), 1);
+gl.uniform1f(U.subDisp, 6 / 1920);
+
+/* ---------- Test pattern (animated SBS scene drawn on a canvas) ---------- */
+const testCanvas = document.createElement("canvas");
+testCanvas.width = 1920;
+testCanvas.height = 1080;
+const tctx = testCanvas.getContext("2d");
+
+function drawTestPattern(t) {
+  const W = 1920, H = 1080;
+  tctx.fillStyle = "#101318";
+  tctx.fillRect(0, 0, W, H);
+  // Draw the same scene twice: left half then right half (half-SBS).
+  // disparity d > 0 means the object floats in front of the screen.
+  for (let e = 0; e < 2; e++) {
+    const sign = e === 0 ? 1 : -1; // left view shifts right, right view shifts left
+    tctx.save();
+    tctx.translate(e * W / 2, 0);
+    tctx.scale(0.5, 1); // squeeze the 1920-wide scene into half width
+    tctx.beginPath();
+    tctx.rect(0, 0, W, H);
+    tctx.clip();
+
+    // background grid (at screen depth, d = 0)
+    tctx.strokeStyle = "#232a33";
+    tctx.lineWidth = 2;
+    for (let x = 0; x <= W; x += 120) {
+      tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, H); tctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 120) {
+      tctx.beginPath(); tctx.moveTo(0, y); tctx.lineTo(W, y); tctx.stroke();
+    }
+
+    // frame at screen depth
+    tctx.strokeStyle = "#6b7684";
+    tctx.lineWidth = 6;
+    tctx.strokeRect(60, 60, W - 120, H - 120);
+
+    const shapes = [
+      { x: 480, y: 340, r: 90,  d: -30, color: "#3f8f5f", label: "BEHIND" },
+      { x: 960, y: 540, r: 110, d: 0,   color: "#8a93a0", label: "SCREEN" },
+      { x: 1440, y: 340, r: 90, d: 30,  color: "#c2703f", label: "IN FRONT" },
+    ];
+    for (const s of shapes) {
+      const x = s.x + sign * s.d / 2;
+      tctx.fillStyle = s.color;
+      tctx.beginPath();
+      tctx.arc(x, s.y, s.r, 0, Math.PI * 2);
+      tctx.fill();
+      tctx.fillStyle = "#fff";
+      tctx.font = "bold 36px Segoe UI, sans-serif";
+      tctx.textAlign = "center";
+      tctx.fillText(s.label, x, s.y + 12);
+    }
+
+    // orbiting ball whose depth oscillates: comes out of the screen toward you
+    const orbit = t / 1000;
+    const bx = 960 + Math.cos(orbit) * 500;
+    const by = 780 + Math.sin(orbit * 1.7) * 60;
+    const bd = 45 + Math.sin(orbit * 0.9) * 40; // disparity 5..85
+    const brad = 45 + bd * 0.45;
+    tctx.fillStyle = "#4f8ef7";
+    tctx.beginPath();
+    tctx.arc(bx + sign * bd / 2, by, brad, 0, Math.PI * 2);
+    tctx.fill();
+
+    tctx.fillStyle = "#d5dae2";
+    tctx.font = "bold 44px Segoe UI, sans-serif";
+    tctx.textAlign = "center";
+    tctx.fillText("3D TEST — wear your glasses", 960, 160);
+    tctx.font = "28px Segoe UI, sans-serif";
+    tctx.fillText("The blue ball should float toward you. If depth looks inside-out, toggle “Swap eyes”.", 960, 210);
+
+    tctx.restore();
+  }
+}
+
+/* ---------- Subtitles ---------- */
+let subCues = [];          // [{start, end, text}]
+let subsEnabled = true;
+let currentCueText = null;
+const subCanvas = document.createElement("canvas");
+const sctx = subCanvas.getContext("2d");
+
+function parseSubtitles(text) {
+  text = text.replace(/^﻿/, "").replace(/\r/g, "");
+  const isVtt = /^WEBVTT/.test(text);
+  const cues = [];
+  const ts = (h, m, s, ms) => (+h) * 3600 + (+m) * 60 + (+s) + (+ms) / 1000;
+  const re = /(?:(\d+):)?(\d+):(\d+)[.,](\d+)\s*-->\s*(?:(\d+):)?(\d+):(\d+)[.,](\d+)/;
+  for (const block of text.split(/\n\n+/)) {
+    const lines = block.split("\n").filter(l => l.trim() !== "");
+    if (!lines.length) continue;
+    let i = lines.findIndex(l => re.test(l));
+    if (i === -1) continue;
+    const m = re.exec(lines[i]);
+    const textLines = lines.slice(i + 1)
+      .map(l => l.replace(/<[^>]+>/g, "").replace(/\{[^}]+\}/g, "").trim())
+      .filter(l => l && !(isVtt && /^(NOTE|STYLE|REGION)/.test(l)));
+    if (!textLines.length) continue;
+    cues.push({
+      start: ts(m[1] || 0, m[2], m[3], m[4].padEnd(3, "0")),
+      end: ts(m[5] || 0, m[6], m[7], m[8].padEnd(3, "0")),
+      text: textLines.join("\n"),
+    });
+  }
+  cues.sort((a, b) => a.start - b.start);
+  return cues;
+}
+
+function activeCue(t) {
+  if (!subsEnabled || !subCues.length) return null;
+  // linear scan is fine: even a full movie has only a few thousand cues
+  for (let i = 0; i < subCues.length; i++) {
+    if (t >= subCues[i].start && t <= subCues[i].end) return subCues[i].text;
+    if (subCues[i].start > t) break;
+  }
+  return null;
+}
+
+function uploadSubtitle(text) {
+  currentCueText = text;
+  const W = 1920;
+  const H = Math.max(2, Math.round(W / eyeAspect()));
+  if (subCanvas.width !== W || subCanvas.height !== H) {
+    subCanvas.width = W; subCanvas.height = H;
+  }
+  sctx.clearRect(0, 0, W, H);
+  if (text) {
+    const fontSize = Math.round(H * 0.052);
+    sctx.font = `600 ${fontSize}px "Segoe UI", sans-serif`;
+    sctx.textAlign = "center";
+    sctx.textBaseline = "bottom";
+    sctx.lineJoin = "round";
+    const lines = text.split("\n");
+    let y = H - Math.round(H * 0.055);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      sctx.lineWidth = Math.max(3, fontSize * 0.14);
+      sctx.strokeStyle = "rgba(0,0,0,0.9)";
+      sctx.strokeText(lines[i], W / 2, y);
+      sctx.fillStyle = "#fff";
+      sctx.fillText(lines[i], W / 2, y);
+      y -= Math.round(fontSize * 1.25);
+    }
+  }
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, subCanvas);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+/* ---------- Persistence (settings + resume positions) ---------- */
+const LS_SETTINGS = "3dp:settings";
+
+function saveSettings() {
+  try {
+    localStorage.setItem(LS_SETTINGS, JSON.stringify({
+      outMode: outModeEl.value,
+      swap: swapEl.checked,
+      conv: convEl.value,
+      volume: volumeEl.value,
+      muted: video.muted,
+      colorBoost: colorBoostEl.value,
+      redGamma: redGammaEl.value,
+    }));
+  } catch (e) {}
+}
+
+function restoreSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_SETTINGS));
+    if (!s) return;
+    if (s.outMode != null) outModeEl.value = s.outMode;
+    if (s.swap != null) swapEl.checked = s.swap;
+    if (s.conv != null) convEl.value = s.conv;
+    if (s.volume != null) { volumeEl.value = s.volume; video.volume = s.volume / 100; }
+    if (s.muted) { video.muted = true; muteBtn.textContent = "🔇"; }
+    if (s.colorBoost != null) colorBoostEl.value = s.colorBoost;
+    if (s.redGamma != null) redGammaEl.value = s.redGamma;
+  } catch (e) {}
+}
+
+let resumeKey = null;
+function saveResume() {
+  if (!resumeKey || !video.duration || source !== "video") return;
+  try {
+    if (video.currentTime > 60 && video.currentTime < video.duration - 120) {
+      localStorage.setItem(resumeKey, JSON.stringify({ t: video.currentTime, when: 1 }));
+    } else if (video.currentTime >= video.duration - 120) {
+      localStorage.removeItem(resumeKey); // finished the movie
+    }
+  } catch (e) {}
+}
+
+/* ---------- Rendering ---------- */
+function sourceSize() {
+  if (source === "video") return { w: video.videoWidth, h: video.videoHeight };
+  if (source === "test") return { w: testCanvas.width, h: testCanvas.height };
+  return { w: 16, h: 9 };
+}
+
+function eyeAspect() {
+  const { w, h } = sourceSize();
+  if (!w || !h) return 16 / 9;
+  switch (inputFmtEl.value) {
+    case "sbs-f": return (w / 2) / h;
+    case "tb-f": return w / (h / 2);
+    default: return w / h; // half formats and 2D display at container aspect
+  }
+}
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr);
+  const h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+}
+
+let lastVideoTime = -1;
+
+function render(t) {
+  requestAnimationFrame(render);
+  if (!source) return;
+  resizeCanvas();
+
+  // upload the current frame
+  if (source === "test") {
+    drawTestPattern(t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, testCanvas);
+  } else if (video.readyState >= 2) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+  } else {
+    return;
+  }
+
+  // letterbox the per-eye image into the canvas
+  const aspect = eyeAspect();
+  let vw = canvas.width, vh = Math.round(canvas.width / aspect);
+  if (vh > canvas.height) { vh = canvas.height; vw = Math.round(canvas.height * aspect); }
+  gl.viewport(Math.floor((canvas.width - vw) / 2), Math.floor((canvas.height - vh) / 2), vw, vh);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+
+  // subtitles: re-upload the overlay texture only when the active cue changes
+  const cue = source === "video" ? activeCue(video.currentTime) : null;
+  if (cue !== currentCueText) uploadSubtitle(cue);
+
+  const fmt = inputFmtEl.value;
+  gl.uniform1i(U.input, fmt.startsWith("sbs") ? 0 : fmt.startsWith("tb") ? 1 : 2);
+  gl.uniform1i(U.mode, parseInt(outModeEl.value, 10));
+  gl.uniform1f(U.conv, parseInt(convEl.value, 10) / 2000);
+  gl.uniform1i(U.swap, swapEl.checked ? 1 : 0);
+  gl.uniform1i(U.hasSub, cue ? 1 : 0);
+  const cb = parseInt(colorBoostEl.value, 10) / 100;
+  gl.uniform1f(U.sat, 1.0 + 0.5 * cb);   // up to 1.5x saturation
+  gl.uniform1f(U.colorMix, cb * 0.8);    // up to 80% toward full-color anaglyph
+  const rg = parseInt(redGammaEl.value, 10) / 100;
+  gl.uniform1f(U.redGamma, 1.0 - 0.4 * rg); // gamma 1.0 → 0.6 (brighter reds)
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // playback UI
+  if (source === "video" && !seeking && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    if (video.duration) {
+      seekEl.value = Math.round((video.currentTime / video.duration) * 1000);
+    }
+    curTimeEl.textContent = fmtTime(video.currentTime);
+  }
+}
+requestAnimationFrame(render);
+
+/* ---------- Helpers ---------- */
+function fmtTime(s) {
+  if (!isFinite(s)) return "–:––";
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const mm = h ? String(m).padStart(2, "0") : m;
+  return (h ? h + ":" : "") + mm + ":" + String(sec).padStart(2, "0");
+}
+
+let msgTimer = null;
+function showMessage(text, isError, ms) {
+  messageEl.textContent = text;
+  messageEl.className = isError ? "error" : "";
+  messageEl.style.display = "block";
+  clearTimeout(msgTimer);
+  if (ms !== 0) msgTimer = setTimeout(() => { messageEl.style.display = "none"; }, ms || 6000);
+}
+
+function guessFormatFromName(name) {
+  const n = name.toLowerCase().replace(/[\s._-]+/g, "");
+  if (/(hsbs|halfsbs|sbshalf|h3dsbs)/.test(n)) return "sbs-h";
+  if (/(fsbs|fullsbs|sbsfull)/.test(n)) return "sbs-f";
+  if (/(hou|halfou|htab|halftab|houb|overunder.*half)/.test(n)) return "tb-h";
+  if (/(fou|fullou|ftab|fulltab)/.test(n)) return "tb-f";
+  if (/(sbs)/.test(n)) return "sbs-h";
+  if (/(tab|\b3dou|ou3d)/.test(n)) return "tb-h";
+  return null;
+}
+
+function guessFormatFromSize(w, h) {
+  const a = w / h;
+  if (a >= 2.6) return "sbs-f";   // e.g. 3840×1080
+  if (a <= 1.1) return "tb-f";    // e.g. 1920×2160
+  return null;
+}
+
+/* ---------- Loading files ---------- */
+function loadFile(file) {
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  objectUrl = URL.createObjectURL(file);
+  video.src = objectUrl;
+  source = "video";
+  dropzone.classList.add("hidden");
+  lastVideoTime = -1;
+  subCues = [];             // subtitles belong to the previous movie
+  uploadSubtitle(null);
+  resumeKey = "3dp:resume:" + file.name + ":" + file.size;
+
+  const byName = guessFormatFromName(file.name);
+  video.addEventListener("loadedmetadata", function once() {
+    video.removeEventListener("loadedmetadata", once);
+    durTimeEl.textContent = fmtTime(video.duration);
+    const fmt = byName || guessFormatFromSize(video.videoWidth, video.videoHeight);
+    let msg;
+    if (fmt) {
+      inputFmtEl.value = fmt;
+      msg = "Detected 3D layout: " + inputFmtEl.selectedOptions[0].textContent + ".";
+    } else {
+      msg = "Couldn't auto-detect the 3D layout — most 3D movies are “Side-by-side (half)”. " +
+            "If the picture looks doubled or wrong, change “Video layout”.";
+    }
+    // resume where the user left off last time
+    try {
+      const saved = JSON.parse(localStorage.getItem(resumeKey));
+      if (saved && saved.t > 60 && saved.t < video.duration - 120) {
+        video.currentTime = saved.t;
+        msg += " Resumed at " + fmtTime(saved.t) + " — press Home to restart.";
+      }
+    } catch (e) {}
+    showMessage(msg, false, 9000);
+    video.play().then(() => { playBtn.textContent = "⏸"; }).catch(() => {});
+  });
+}
+
+video.addEventListener("error", () => {
+  const err = video.error;
+  let hint = "";
+  if (err && (err.code === 4 || err.code === 3)) {
+    hint = " This usually means the video or audio codec isn't supported by the browser " +
+           "(3D MKVs often carry DTS/TrueHD audio, which browsers can't decode). " +
+           "See README.md for a one-line ffmpeg command to fix the file without re-encoding the video.";
+  }
+  showMessage("Couldn't play this file." + hint, true, 0);
+});
+
+video.addEventListener("ended", () => { playBtn.textContent = "▶"; saveResume(); });
+video.addEventListener("pause", () => { playBtn.textContent = "▶"; saveResume(); });
+video.addEventListener("play", () => { playBtn.textContent = "⏸"; });
+video.addEventListener("durationchange", () => { durTimeEl.textContent = fmtTime(video.duration); });
+video.addEventListener("waiting", () => showMessage("Buffering…", false, 0));
+video.addEventListener("playing", () => { messageEl.style.display = "none"; });
+
+// save the resume position every few seconds while playing
+let lastResumeSave = 0;
+video.addEventListener("timeupdate", () => {
+  if (video.currentTime - lastResumeSave > 5 || video.currentTime < lastResumeSave) {
+    lastResumeSave = video.currentTime;
+    saveResume();
+  }
+});
+window.addEventListener("beforeunload", saveResume);
+
+/* ---------- UI wiring ---------- */
+openBtn.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length) loadFile(fileInput.files[0]);
+});
+
+const subBtn = document.getElementById("subBtn");
+const subInput = document.getElementById("subInput");
+subBtn.addEventListener("click", () => subInput.click());
+subInput.addEventListener("change", async () => {
+  if (!subInput.files.length) return;
+  const text = await subInput.files[0].text();
+  subCues = parseSubtitles(text);
+  subsEnabled = true;
+  currentCueText = null;
+  if (subCues.length) {
+    showMessage("Loaded " + subCues.length + " subtitles. Press C to toggle them.");
+  } else {
+    showMessage("No subtitles found in that file — is it a valid .srt or .vtt?", true);
+  }
+  subInput.value = "";
+});
+
+testBtn.addEventListener("click", () => {
+  video.pause();
+  source = "test";
+  inputFmtEl.value = "sbs-h";
+  dropzone.classList.add("hidden");
+  showMessage("Test pattern: put on your glasses. Green circle behind the screen, orange circle in front, blue ball floating.");
+});
+
+playBtn.addEventListener("click", togglePlay);
+function togglePlay() {
+  if (source !== "video") return;
+  if (video.paused) video.play(); else video.pause();
+}
+
+muteBtn.addEventListener("click", toggleMute);
+function toggleMute() {
+  video.muted = !video.muted;
+  muteBtn.textContent = video.muted ? "🔇" : "🔊";
+}
+
+volumeEl.addEventListener("input", () => {
+  video.volume = volumeEl.value / 100;
+  if (video.muted && video.volume > 0) { video.muted = false; muteBtn.textContent = "🔊"; }
+});
+
+seekEl.addEventListener("input", () => {
+  seeking = true;
+  if (video.duration) curTimeEl.textContent = fmtTime((seekEl.value / 1000) * video.duration);
+});
+seekEl.addEventListener("change", () => {
+  if (video.duration) video.currentTime = (seekEl.value / 1000) * video.duration;
+  seeking = false;
+});
+
+speedEl.addEventListener("change", () => { video.playbackRate = parseFloat(speedEl.value); });
+convResetEl.addEventListener("click", () => { convEl.value = 0; });
+
+/* drag & drop */
+["dragover", "dragenter"].forEach(ev =>
+  document.body.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+["dragleave", "drop"].forEach(ev =>
+  document.body.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+document.body.addEventListener("drop", e => {
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+/* fullscreen */
+fsBtn.addEventListener("click", toggleFullscreen);
+document.getElementById("fsBtn2").addEventListener("click", toggleFullscreen);
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen();
+}
+document.addEventListener("fullscreenchange", () => {
+  document.body.classList.toggle("fullscreen", !!document.fullscreenElement);
+  document.body.classList.remove("idle");
+});
+canvas.addEventListener("dblclick", toggleFullscreen);
+
+/* auto-hide controls in fullscreen */
+let idleTimer = null;
+document.addEventListener("mousemove", () => {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  if (document.fullscreenElement) {
+    idleTimer = setTimeout(() => document.body.classList.add("idle"), 2500);
+  }
+});
+
+/* keyboard shortcuts */
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  switch (e.key) {
+    case " ": e.preventDefault(); togglePlay(); break;
+    case "ArrowLeft": video.currentTime = Math.max(0, video.currentTime - 10); break;
+    case "ArrowRight": video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); break;
+    case "ArrowUp": e.preventDefault(); volumeEl.value = Math.min(100, +volumeEl.value + 5); video.volume = volumeEl.value / 100; saveSettings(); break;
+    case "ArrowDown": e.preventDefault(); volumeEl.value = Math.max(0, +volumeEl.value - 5); video.volume = volumeEl.value / 100; saveSettings(); break;
+    case "f": case "F": toggleFullscreen(); break;
+    case "F11": e.preventDefault(); toggleFullscreen(); break;
+    case "Escape": if (document.fullscreenElement) document.exitFullscreen(); break;
+    case "s": case "S": swapEl.checked = !swapEl.checked; saveSettings(); break;
+    case "m": case "M": toggleMute(); break;
+    case "c": case "C":
+      subsEnabled = !subsEnabled;
+      if (subCues.length) showMessage("Subtitles " + (subsEnabled ? "on" : "off"), false, 2000);
+      break;
+    case "Home": video.currentTime = 0; break;
+    case "[": convEl.value = Math.max(-60, +convEl.value - 2); saveSettings(); break;
+    case "]": convEl.value = Math.min(60, +convEl.value + 2); saveSettings(); break;
+  }
+});
+
+/* remember settings across sessions */
+outModeEl.addEventListener("change", saveSettings);
+swapEl.addEventListener("change", saveSettings);
+colorBoostEl.addEventListener("change", saveSettings);
+redGammaEl.addEventListener("change", saveSettings);
+convEl.addEventListener("change", saveSettings);
+volumeEl.addEventListener("change", saveSettings);
+muteBtn.addEventListener("click", saveSettings);
+restoreSettings();
+</script>
+</body>
+</html>
