@@ -4,6 +4,8 @@
 can watch with 3D glasses. All processing happens on your GPU via WebGL — nothing is
 uploaded anywhere.
 
+![Depthscope showing its animated 3D test pattern in red/cyan anaglyph mode](docs/screenshot.png)
+
 ## Quick start
 
 Run **`dist\Depthscope.exe`** — the standalone desktop app. No browser or server needed.
